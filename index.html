@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Kolaż z 2–15 zdjęć w przeglądarce. Zdjęcia nie opuszczają urządzenia.">
+<meta name="theme-color" content="#17181b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kolaż">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Kolaż ze zdjęć</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    display: grid; grid-template-columns: 300px 1fr; height: 100vh; overflow: hidden;
+    font: 14px/1.4 system-ui, -apple-system, sans-serif; background: #17181b; color: #e8e8ea;
+  }
+  aside { overflow-y: auto; padding: 16px; background: #202227; border-right: 1px solid #31343b; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #9a9da6; margin: 18px 0 8px; }
+  button, select {
+    font: inherit; color: inherit; background: #2c2f36; border: 1px solid #3c4049;
+    border-radius: 8px; padding: 8px 12px; cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover { border-color: #6b7080; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #3b6ef5; border-color: #3b6ef5; font-weight: 600; }
+  .wide { width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; min-width: 0; }
+  .seg button.on { background: #3b6ef5; border-color: #3b6ef5; }
+  label.slider { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
+  input[type=range] { width: 100%; }
+  input[type=color] { width: 100%; height: 30px; background: none; border: 1px solid #3c4049; border-radius: 8px; cursor: pointer; }
+  #thumbs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    max-height: 42vh; overflow-y: auto; padding: 3px; margin: 0 -3px;
+  }
+  .thumb { position: relative; aspect-ratio: 1; }
+  .thumb .pick {
+    display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px;
+    overflow: hidden; background: none;
+  }
+  .thumb canvas { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .35; }
+  .thumb.on canvas { opacity: 1; }
+  .thumb.on .pick { outline: 3px solid #3b6ef5; }
+  .thumb.on .pick::after {
+    content: "✓"; position: absolute; left: 4px; bottom: 4px; width: 20px; height: 20px;
+    border-radius: 50%; background: #3b6ef5; font-size: 13px; line-height: 20px; font-weight: 700;
+  }
+  .thumb .del {
+    position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0;
+    border: 0; border-radius: 50%; background: rgba(0,0,0,.7); font-size: 12px; line-height: 18px;
+  }
+  #pool { display: none; margin-top: 14px; }
+  #pool .row { justify-content: space-between; margin-bottom: 6px; }
+  #pool .row > * { flex: none; }
+  #pool button#none { padding: 3px 8px; font-size: 12px; }
+  #draw { margin-bottom: 14px; }
+  #draw .row { margin-bottom: 8px; }
+  #draw select { padding: 4px 8px; min-width: 70px; }
+  #templates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #templates button { padding: 6px; display: flex; align-items: center; justify-content: center; height: 76px; }
+  #templates button.on { border-color: #3b6ef5; box-shadow: 0 0 0 2px #3b6ef5 inset; }
+  #templates svg { max-width: 100%; max-height: 62px; fill: #8b8f9b; }
+  #templates button.on svg { fill: #cfdcff; }
+  .hint { color: #9a9da6; font-size: 12px; }
+  #bar { display: flex; gap: 8px; padding: 12px 16px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #31343b; }
+  #bar .spacer { flex: 1; }
+  #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px; position: relative; }
+  #preview { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; box-shadow: 0 12px 48px rgba(0,0,0,.5); cursor: grab; display: none; }
+  #empty {
+    border: 2px dashed #4a4e59; border-radius: 16px; padding: 56px 40px; text-align: center;
+    max-width: 460px; cursor: pointer;
+  }
+  #empty strong { display: block; font-size: 20px; margin-bottom: 8px; }
+  body.dragging #stage { background: rgba(59,110,245,.14); outline: 3px dashed #3b6ef5; outline-offset: -10px; }
+  #msg {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #33363e;
+    padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: 80vw; display: none;
+  }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  aside h2:first-child, #secTpl h2 { margin-top: 18px; }
+  .phone-only, .short { display: none; }
+  #more { display: none; }
+  #result {
+    display: none; position: fixed; inset: 0; z-index: 20; background: rgba(10,10,12,.94);
+    flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  #result img { max-width: 100%; max-height: 58vh; min-height: 0; }
+  #result button { width: 100%; max-width: 360px; padding: 13px; }
+  #msg { z-index: 30; }
+
+  @media (pointer: coarse) {
+    .thumb .del { width: 28px; height: 28px; line-height: 28px; font-size: 16px; }
+    #pool button#none { padding: 7px 10px; }
+  }
+
+  /* telefon trzymany pionowo: podgląd u góry, ustawienia pod nim, przyciski na dole */
+  @media (max-width: 720px) {
+    body {
+      display: flex; flex-direction: column; height: auto; min-height: 100vh; overflow: visible;
+      padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    }
+    main { display: contents; }
+    #stage {
+      order: -3; position: sticky; top: 0; z-index: 5; flex: none; height: 46vh; height: 46svh;
+      padding: 10px; background: #17181b; border-bottom: 1px solid #31343b;
+    }
+    #empty { padding: 32px 20px; }
+    #help { order: -2; padding: 8px 12px 0 !important; }
+    aside { display: flex; flex-direction: column; overflow: visible; border: 0; background: none; padding: 0 14px 14px; }
+    aside > * { flex: none; }
+    #addBtn, #fileInput { display: none; }
+    #secTpl { order: 1; }
+    #secOrient { order: 2; }
+    #pool { order: 3; margin-top: 18px; }
+    #secFormat, #secLook, #more, .private { order: 4; }
+    #more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+    select, #more select { font-size: 16px; }
+    #thumbs {
+      grid-template-columns: none; grid-template-rows: repeat(2, 80px); grid-auto-flow: column;
+      grid-auto-columns: 80px; overflow-x: auto; overflow-y: hidden; max-height: none;
+    }
+    #templates { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 98px; overflow-x: auto; padding-bottom: 4px; }
+    #bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; flex-wrap: nowrap; background: #202227;
+      border-top: 1px solid #31343b; border-bottom: 0;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    }
+    #bar .spacer, .long { display: none; }
+    #bar button { flex: 1; padding: 12px 6px; white-space: nowrap; font-size: 15px; }
+    .phone-only { display: block; }
+    .short { display: inline; }
+  }
+
+  /* telefon poziomo */
+  @media (max-height: 500px) and (min-width: 721px) {
+    body { height: 100vh; height: 100dvh; }
+    #bar { padding: 6px 10px; }
+    #stage { padding: 8px; }
+    #help { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<aside>
+  <button class="wide primary" id="addBtn">+ Dodaj zdjęcia</button>
+  <input type="file" id="fileInput" accept="image/*" multiple hidden>
+  <div id="pool">
+    <div id="draw">
+      <div class="row">
+        <label for="amount">Zdjęć w kolażu</label>
+        <select id="amount"></select>
+      </div>
+      <button class="wide" id="pickRandom">🎲 Wylosuj zdjęcia</button>
+    </div>
+    <div class="row">
+      <strong id="picked"></strong>
+      <button id="none">Odznacz wszystkie</button>
+    </div>
+    <p class="hint" style="margin-bottom:8px">Kliknij miniaturę, żeby dodać ją do kolażu lub z niego zdjąć.</p>
+    <div id="thumbs"></div>
+  </div>
+
+  <div id="secOrient">
+    <h2>Orientacja</h2>
+    <div class="row seg">
+      <button data-orient="landscape" class="on">▭ Poziom</button>
+      <button data-orient="portrait">▯ Pion</button>
+    </div>
+  </div>
+
+  <div id="secFormat">
+    <h2>Format</h2>
+    <select class="wide" id="format">
+      <option value="1.5">3:2 (odbitka 10×15)</option>
+      <option value="1.3333333">4:3</option>
+      <option value="1.4142136">A4 / A3</option>
+      <option value="1.7777778">16:9</option>
+      <option value="1.25">5:4 (Instagram 4:5)</option>
+      <option value="1">1:1 kwadrat</option>
+    </select>
+  </div>
+
+  <div id="secTpl">
+    <h2>Szablon <span id="count"></span></h2>
+    <div id="templates"></div>
+    <p class="hint" id="tplHint">Szablony pojawią się po wybraniu co najmniej 2 zdjęć.</p>
+  </div>
+
+  <div id="secLook">
+    <h2>Wygląd</h2>
+    <label class="slider">Odstępy <input type="range" id="gap" min="0" max="5" step="0.1" value="1"></label>
+    <label class="slider">Ramka <input type="range" id="margin" min="0" max="8" step="0.1" value="1"></label>
+    <label class="slider">Zaokrąglenie <input type="range" id="radius" min="0" max="8" step="0.1" value="0"></label>
+    <label class="slider">Tło <input type="color" id="bg" value="#ffffff"></label>
+  </div>
+
+  <div id="more"></div>
+  <p class="hint private" style="margin-top:16px">Zdjęcia nie są nigdzie wysyłane — kolaż powstaje na Twoim urządzeniu.</p>
+</aside>
+
+<main>
+  <div id="bar">
+    <button id="addBar" class="phone-only">+ Zdjęcia</button>
+    <button id="shuffle" class="primary" disabled>🎲 <span class="long">Losuj rozmieszczenie</span><span class="short">Losuj układ</span></button>
+    <button id="reset" disabled>Wyśrodkuj kadry</button>
+    <button id="clear" disabled>Usuń wszystkie</button>
+    <span class="spacer"></span>
+    <select id="size" title="Długość dłuższego boku">
+      <option value="2000">2000 px</option>
+      <option value="3000">3000 px</option>
+      <option value="4000" selected>4000 px</option>
+      <option value="6000">6000 px (duży druk)</option>
+    </select>
+    <select id="type">
+      <option value="image/jpeg">JPG</option>
+      <option value="image/png">PNG</option>
+    </select>
+    <button id="save" class="primary" disabled>⬇ Zapisz<span class="long"> kolaż</span></button>
+  </div>
+  <div id="stage">
+    <div id="empty">
+      <strong>Przeciągnij tutaj zdjęcia</strong>
+      ile chcesz (do kolażu wybierzesz od 2 do 15) — albo kliknij, żeby wybrać
+    </div>
+    <canvas id="preview"></canvas>
+  </div>
+  <p class="hint" id="help" style="text-align:center;padding:0 16px 12px">
+    Przeciągnij zdjęcie na inne, żeby je zamienić · przeciągaj w obrębie pola, żeby przesunąć kadr · kółko myszy: przybliżenie · dwuklik: reset
+  </p>
+</main>
+
+<div id="result">
+  <img id="resultImg" alt="Gotowy kolaż">
+  <p class="hint" id="resultHint"></p>
+  <button id="shareBtn"></button>
+  <button id="dlBtn"></button>
+  <button id="closeBtn">Wróć do edycji</button>
+</div>
+
+<div id="msg"></div>
+
+<script>
+'use strict';
+
+/* ---------- szablony ----------
+   Każde pole to [x, y, szerokość, wysokość] w zakresie 0..1.
+   Definiujemy układy poziome, a pionowe powstają przez obrót (zamianę osi). */
+const flip = ([x, y, w, h]) => [y, x, h, w];
+const FULL = [0, 0, 1, 1];
+
+// wiersze: counts[i] = liczba zdjęć w wierszu i, weights[i] = jego względna wysokość
+function rows(counts, weights = counts.map(() => 1), [X, Y, W, H] = FULL) {
+  const total = weights.reduce((a, b) => a + b, 0);
+  const out = [];
+  let y = Y;
+  counts.forEach((n, i) => {
+    const h = H * weights[i] / total;
+    for (let j = 0; j < n; j++) out.push([X + W * j / n, y, W / n, h]);
+    y += h;
+  });
+  return out;
+}
+const cols = (counts, weights, box = FULL) => rows(counts, weights, flip(box)).map(flip);
+
+const R = (c, w) => box => rows(c, w, box);
+const C = (c, w) => box => cols(c, w, box);
+// jedno duże zdjęcie przy krawędzi, reszta obok
+const bigLeft  = (s, rest) => [[0, 0, s, 1], ...rest([s, 0, 1 - s, 1])];
+const bigRight = (s, rest) => [[1 - s, 0, s, 1], ...rest([0, 0, 1 - s, 1])];
+const bigTop   = (s, rest) => [[0, 0, 1, s], ...rest([0, s, 1, 1 - s])];
+// duże w środku, l zdjęć po lewej i r po prawej
+const center = (l, r, s) => {
+  const m = (1 - s) / 2;
+  return [[m, 0, s, 1], ...cols([l], [1], [0, 0, m, 1]), ...cols([r], [1], [m + s, 0, m, 1])];
+};
+// duże w rogu, `side` obok niego i `below` pod spodem
+const corner = (s, side, below) => [
+  [0, 0, s, s], ...cols([side], [1], [s, 0, 1 - s, s]), ...rows([below], [1], [0, s, 1, 1 - s]),
+];
+// duże w środku otoczone ramką z mniejszych
+const ring = (t, b, l, r) => [
+  [.25, .25, .5, .5],
+  ...rows([t], [1], [0, 0, 1, .25]),
+  ...cols([l], [1], [0, .25, .25, .5]),
+  ...cols([r], [1], [.75, .25, .25, .5]),
+  ...rows([b], [1], [0, .75, 1, .25]),
+];
+
+const TEMPLATES = {
+  2: [cols([1,1]), cols([1,1],[2,1]), rows([1,1]), cols([1,1],[1,2])],
+  3: [bigLeft(.62, C([2])), cols([1,1,1]), bigTop(.62, R([2])), center(1, 1, .5), bigRight(.62, C([2])), rows([1,2],[3,2])],
+  4: [rows([2,2]), bigLeft(.66, C([3])), bigTop(.66, R([3])), cols([1,1,1,1]), rows([1,2,1]), cols([1,2,1],[1,1.2,1])],
+  5: [rows([2,3]), bigLeft(.5, R([2,2])), center(2, 2, .5), bigTop(.62, R([4])), rows([3,2]), bigLeft(.66, C([4]))],
+  6: [rows([3,3]), corner(2/3, 2, 3), rows([2,2,2]), center(3, 2, .5), bigTop(.6, R([5])), bigLeft(.5, R([1,2,2])), cols([3,1,2],[1,1.6,1])],
+  7: [rows([3,4]), bigLeft(.5, R([2,2,2])), rows([2,3,2]), corner(.75, 3, 3), center(3, 3, .5), cols([2,3,2]), rows([2,1,4],[1,1.5,.8])],
+  8: [rows([4,4]), corner(.75, 3, 4), rows([3,2,3]), ring(3, 2, 1, 1), cols([3,2,3]), bigTop(.55, R([4,3])), rows([3,2,3],[1,1.6,1])],
+  9: [rows([3,3,3]), ring(3, 3, 1, 1), bigLeft(.5, R([2,2,2,2])), rows([4,5]), corner(.75, 4, 4), rows([2,3,4]), rows([4,1,4],[1,2,1])],
+  10: [rows([3,4,3]), ring(3, 4, 1, 1), rows([5,5]), bigLeft(.5, R([3,3,3])), corner(.75, 4, 5), cols([3,4,3]), rows([4,2,4],[1,1.6,1])],
+  11: [rows([4,3,4]), ring(4, 4, 1, 1), rows([3,5,3]), bigLeft(.5, R([2,2,3,3])), corner(.8, 5, 5), cols([4,3,4]), rows([4,2,5],[1,1.5,1])],
+  12: [rows([4,4,4]), ring(4, 3, 2, 2), rows([6,6]), rows([3,3,3,3]), rows([3,4,5]), bigLeft(.5, R([2,3,3,3])), rows([5,2,5],[1,1.6,1])],
+  13: [rows([4,5,4]), ring(4, 4, 2, 2), rows([3,3,3,4]), ring(5, 5, 1, 1), bigLeft(.5, R([3,3,3,3])), rows([5,3,5],[1,1.4,1]), cols([4,5,4])],
+  14: [rows([4,6,4]), ring(4, 5, 2, 2), rows([5,4,5]), rows([3,4,4,3]), ring(5, 5, 2, 1), cols([5,4,5]), bigLeft(.5, R([3,3,3,4]))],
+  15: [rows([5,5,5]), ring(5, 5, 2, 2), rows([4,3,4,4]), rows([3,4,5,3]), bigLeft(.5, R([2,3,3,3,3])), rows([6,3,6],[1,1.4,1]), cols([4,3,4,4])],
+};
+
+const layoutsFor = (n, orient) =>
+  orient === 'portrait' ? TEMPLATES[n].map(t => t.map(flip)) : TEMPLATES[n];
+
+/* ---------- stan ---------- */
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MAX = 15;                      // najwięcej zdjęć w kolażu
+const POOL_MAX = TOUCH ? 60 : 100;   // najwięcej zdjęć wczytanych do wyboru (telefon ma mniej pamięci)
+const PREVIEW_PX = TOUCH ? 1000 : 1600;
+const $ = id => document.getElementById(id);
+const canvas = $('preview');
+const ctx = canvas.getContext('2d');
+
+let library = [];         // wszystkie wczytane zdjęcia, w kolejności dodania
+let photos = [];          // wybrane do kolażu; kolejność = przypisanie do pól szablonu
+let want = null;          // liczba zdjęć ustawiona na liście (null = nie ustawiono)
+let orient = 'landscape';
+const chosen = {};        // wybrany szablon dla "liczba|orientacja"
+let cells = [];           // pola w pikselach podglądu
+let drag = null;
+let pinch = null;         // przybliżanie dwoma palcami
+let selected = null;      // pole wskazane palcem, czeka na zamianę
+let lastTap = 0;
+const pointers = new Map();
+
+const key = () => photos.length + '|' + orient;
+const ratio = () => {
+  const r = Number($('format').value);
+  return orient === 'portrait' ? 1 / r : r;
+};
+function currentLayout() {
+  if (photos.length < 2) return null;
+  const list = layoutsFor(photos.length, orient);
+  return list[Math.min(chosen[key()] || 0, list.length - 1)];
+}
+
+/* ---------- rysowanie ---------- */
+function pixelCells(layout, W, H) {
+  const unit = Math.min(W, H) / 100;
+  const gap = Number($('gap').value) * unit;
+  const margin = Number($('margin').value) * unit;
+  const x0 = margin - gap / 2, y0 = margin - gap / 2;
+  const aw = W - 2 * margin + gap, ah = H - 2 * margin + gap;
+  return layout.map(([x, y, w, h]) => ({
+    x: x0 + x * aw + gap / 2, y: y0 + y * ah + gap / 2,
+    w: w * aw - gap, h: h * ah - gap,
+  }));
+}
+
+// wypełnienie pola z przycięciem (jak "cover") z uwzględnieniem zoomu i przesunięcia
+function crop(iw, ih, cell, p) {
+  const scale = Math.max(cell.w / iw, cell.h / ih) * p.zoom;
+  const sw = cell.w / scale, sh = cell.h / scale;
+  return { sx: (iw - sw) * p.fx, sy: (ih - sh) * p.fy, sw, sh, scale };
+}
+
+function drawCell(c, img, iw, ih, cell, p, radius) {
+  const { sx, sy, sw, sh } = crop(iw, ih, cell, p);
+  c.save();
+  c.beginPath();
+  if (radius > 0 && c.roundRect) c.roundRect(cell.x, cell.y, cell.w, cell.h, radius);
+  else c.rect(cell.x, cell.y, cell.w, cell.h);
+  c.clip();
+  c.drawImage(img, sx, sy, sw, sh, cell.x, cell.y, cell.w, cell.h);
+  c.restore();
+}
+
+function paintBackground(c, W, H) {
+  c.fillStyle = $('bg').value;
+  c.fillRect(0, 0, W, H);
+  c.imageSmoothingQuality = 'high';
+}
+
+const radiusFor = (W, H) => Number($('radius').value) * Math.min(W, H) / 100;
+
+function render() {
+  const layout = currentLayout();
+  $('empty').style.display = layout ? 'none' : 'block';
+  $('empty').querySelector('strong').textContent =
+    !library.length ? (TOUCH ? 'Wybierz zdjęcia' : 'Przeciągnij tutaj zdjęcia')
+    : library.length === 1 ? 'Dodaj jeszcze przynajmniej jedno zdjęcie'
+    : 'Zaznacz w miniaturach co najmniej 2 zdjęcia';
+  canvas.style.display = layout ? 'block' : 'none';
+  if (!layout) { cells = []; return; }
+
+  const stage = $('stage'), css = getComputedStyle(stage);
+  const maxW = Math.max(100, stage.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+  const maxH = Math.max(100, stage.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom));
+  const r = ratio();
+  const cssW = Math.min(maxW, maxH * r), cssH = cssW / r;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  const pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
+  // zmiana rozmiaru tylko gdy trzeba — Safari nie lubi ciągłego tworzenia bufora
+  if (canvas.width !== pw) canvas.width = pw;
+  if (canvas.height !== ph) canvas.height = ph;
+
+  paintBackground(ctx, canvas.width, canvas.height);
+  cells = pixelCells(layout, canvas.width, canvas.height);
+  const radius = radiusFor(canvas.width, canvas.height);
+  cells.forEach((cell, i) => {
+    const p = photos[i];
+    ctx.globalAlpha = drag && drag.over !== null && drag.index === i ? .45 : 1;
+    drawCell(ctx, p.preview, p.preview.width, p.preview.height, cell, p, radius);
+  });
+  ctx.globalAlpha = 1;
+  const mark = drag && drag.over !== null ? drag.over : selected;
+  if (mark !== null && cells[mark]) {
+    const c = cells[mark];
+    ctx.strokeStyle = '#3b6ef5';
+    ctx.lineWidth = 5 * dpr;
+    ctx.strokeRect(c.x, c.y, c.w, c.h);
+  }
+}
+
+/* ---------- panel boczny ---------- */
+function toggle(p) {
+  const i = photos.indexOf(p);
+  if (i >= 0) photos.splice(i, 1);
+  else if (photos.length < MAX) photos.push(p);
+  else return message(`Masz już ${MAX} zdjęć — najpierw odznacz któreś.`);
+  refresh();
+}
+
+function removePhoto(p) {
+  library = library.filter(o => o !== p);
+  photos = photos.filter(o => o !== p);
+  refresh();
+}
+
+// liczba zdjęć, której dotyczą lista i losowanie
+const amount = () => photos.length >= 2 ? photos.length : Math.min(want || MAX, MAX, library.length);
+
+function renderDraw() {
+  const top = Math.min(MAX, library.length);
+  $('draw').style.display = top >= 2 ? 'block' : 'none';
+  if (top < 2) return;
+  $('amount').replaceChildren(...Array.from({ length: top - 1 }, (_, i) => new Option(i + 2)));
+  $('amount').value = amount();
+}
+
+// zmniejszenie odejmuje od końca, zwiększenie dobiera kolejne z puli
+function setAmount(n) {
+  want = n;
+  const rest = library.filter(p => !photos.includes(p));
+  photos = [...photos, ...rest].slice(0, n);
+  refresh();
+}
+
+function mix(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function pickRandom() {
+  const n = amount();
+  if (n === library.length && photos.length === n) {
+    return message('Wszystkie wczytane zdjęcia są już w kolażu. Wybierz mniejszą liczbę albo dodaj więcej zdjęć.');
+  }
+  const before = new Set(photos);
+  let next;
+  do next = mix(library).slice(0, n);
+  while (n < library.length && photos.length === n && next.every(p => before.has(p)));
+  want = n;
+  photos = next;
+  refresh();
+}
+
+function renderThumbs() {
+  renderDraw();
+  $('pool').style.display = library.length ? 'block' : 'none';
+  $('picked').textContent = `Wybrane ${photos.length} z ${library.length}`;
+  $('none').disabled = !photos.length;
+  const scroll = $('thumbs').scrollTop;
+  $('thumbs').replaceChildren(...library.map(p => {
+    const on = photos.includes(p);
+    const box = document.createElement('div');
+    box.className = on ? 'thumb on' : 'thumb';
+    const pick = document.createElement('button');
+    pick.className = 'pick';
+    pick.title = p.name;
+    pick.setAttribute('aria-label', p.name);
+    pick.setAttribute('aria-pressed', on);
+    pick.append(p.thumb);
+    pick.onclick = () => toggle(p);
+    const x = document.createElement('button');
+    x.className = 'del';
+    x.textContent = '×';
+    x.title = 'Usuń';
+    x.onclick = () => removePhoto(p);
+    box.append(pick, x);
+    return box;
+  }));
+  $('thumbs').scrollTop = scroll;
+}
+
+function renderTemplates() {
+  const n = photos.length;
+  $('count').textContent = n >= 2 ? `(zdjęć: ${n})` : '';
+  $('tplHint').style.display = n >= 2 ? 'none' : 'block';
+  if (n < 2) { $('templates').replaceChildren(); return; }
+  const r = ratio();
+  const W = 100 * Math.max(1, r), H = W / r;
+  const active = currentLayout();
+  const list = layoutsFor(n, orient);
+  $('templates').replaceChildren(...list.map((layout, i) => {
+    const b = document.createElement('button');
+    b.title = 'Szablon ' + (i + 1);
+    if (layout === active || i === (chosen[key()] || 0)) b.className = 'on';
+    const rects = layout.map(([x, y, w, h]) =>
+      `<rect x="${x * W + 1.5}" y="${y * H + 1.5}" width="${w * W - 3}" height="${h * H - 3}" rx="2"/>`).join('');
+    b.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${62 * Math.min(1.3, r)}">${rects}</svg>`;
+    b.onclick = () => { chosen[key()] = i; renderTemplates(); render(); };
+    return b;
+  }));
+}
+
+function refresh() {
+  selected = drag = pinch = null;
+  renderThumbs();
+  renderTemplates();
+  render();
+  $('shuffle').disabled = $('save').disabled = $('reset').disabled = photos.length < 2;
+  $('clear').disabled = library.length === 0;
+}
+
+let msgTimer;
+function message(text, ms = 6000) {
+  const el = $('msg');
+  el.textContent = text;
+  el.style.display = 'block';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => el.style.display = 'none', ms);
+}
+
+/* ---------- wczytywanie ---------- */
+async function loadImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();   // przeglądarka sama stosuje obrót z EXIF
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function scaled(img, maxSide) {
+  const k = Math.min(1, maxSide / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * k));
+  c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * k));
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+let queue = Promise.resolve();   // kolejne upuszczenia wczytujemy po kolei
+function addFiles(list) {
+  const files = [...list].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp|heic|heif)$/i.test(f.name));
+  queue = queue.then(async () => {
+    const failed = [];
+    let skipped = 0, unpicked = 0;
+    for (const file of files) {
+      if (library.length >= POOL_MAX) { skipped++; continue; }
+      try {
+        const preview = scaled(await loadImage(file), PREVIEW_PX);
+        const p = { file, name: file.name, preview, thumb: scaled(preview, 240), zoom: 1, fx: .5, fy: .5 };
+        library.push(p);
+        if (photos.length < (want || MAX)) photos.push(p);
+        else unpicked++;
+        refresh();
+      } catch {
+        failed.push(file.name);
+      }
+    }
+    if (failed.length) {
+      message(`Nie udało się otworzyć: ${failed.join(', ')}. Zdjęcia HEIC z iPhone'a otworzysz w Safari (albo zapisz je jako JPG).`, 10000);
+    } else if (skipped) {
+      message(`Można wczytać najwyżej ${POOL_MAX} zdjęć — pominięto ${skipped}.`);
+    } else if (unpicked) {
+      message(`Liczba zdjęć w kolażu: ${photos.length}. Pozostałe (${unpicked}) czekają w miniaturach — kliknij, żeby zmienić wybór.`, 9000);
+    } else if (!files.length) {
+      message('To nie są pliki ze zdjęciami.');
+    }
+  });
+  return queue;
+}
+
+/* ---------- losowanie ---------- */
+function shuffle() {
+  if (photos.length < 2) return;
+  const before = photos.slice();
+  do photos = mix(before);
+  while (photos.every((p, i) => p === before[i]));
+  refresh();
+}
+
+/* ---------- mysz na podglądzie ---------- */
+function pointer(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+}
+const cellAt = ({ x, y }) => {
+  const i = cells.findIndex(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+  return i < 0 ? null : i;
+};
+const clamp = v => Math.min(1, Math.max(0, v));
+
+const distance = () => {
+  const [a, b] = [...pointers.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+};
+const clampZoom = z => Math.min(4, Math.max(1, z));
+
+function swap(a, b) {
+  [photos[a], photos[b]] = [photos[b], photos[a]];
+  renderThumbs();
+}
+
+// stuknięcie: pierwsze zaznacza, drugie na innym zdjęciu zamienia, dwa szybkie resetują kadr
+function tap(i) {
+  const now = performance.now();
+  if (selected === null) selected = i;
+  else {
+    if (selected !== i) swap(selected, i);
+    else if (now - lastTap < 350) Object.assign(photos[i], { zoom: 1, fx: .5, fy: .5 });
+    selected = null;
+  }
+  lastTap = now;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  const at = pointer(e);
+  pointers.set(e.pointerId, at);
+  canvas.setPointerCapture(e.pointerId);
+  if (pointers.size === 2) {
+    // drugi palec: kończymy przesuwanie i zaczynamy przybliżanie
+    const i = drag ? drag.index : cellAt(at);
+    if (drag) { photos[drag.index].fx = drag.fx; photos[drag.index].fy = drag.fy; }
+    drag = null;
+    selected = null;
+    if (i !== null) pinch = { index: i, dist: distance() || 1, zoom: photos[i].zoom };
+    render();
+    return;
+  }
+  const i = cellAt(at);
+  if (pointers.size > 2 || i === null) return;
+  drag = { id: e.pointerId, index: i, start: at, fx: photos[i].fx, fy: photos[i].fy,
+           over: null, moved: false, touch: e.pointerType !== 'mouse' };
+  canvas.style.cursor = 'grabbing';
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const at = pointer(e);
+  pointers.set(e.pointerId, at);
+  if (pinch) {
+    if (pointers.size >= 2) {
+      photos[pinch.index].zoom = clampZoom(pinch.zoom * distance() / pinch.dist);
+      render();
+    }
+    return;
+  }
+  if (!drag || drag.id !== e.pointerId) return;
+  if (!drag.moved) {
+    if (Math.hypot(at.x - drag.start.x, at.y - drag.start.y) < 8 * (window.devicePixelRatio || 1)) return;
+    drag.moved = true;
+    selected = null;
+  }
+  const target = cellAt(at), p = photos[drag.index];
+  // myszą można przeciągnąć zdjęcie na inne; palcem przeciąganie zawsze przesuwa kadr
+  if (!drag.touch && target !== null && target !== drag.index) {
+    drag.over = target;
+    p.fx = drag.fx; p.fy = drag.fy;
+  } else {
+    drag.over = null;
+    const cell = cells[drag.index], iw = p.preview.width, ih = p.preview.height;
+    const { sw, sh, scale } = crop(iw, ih, cell, p);
+    if (iw - sw > .5) p.fx = clamp(drag.fx - (at.x - drag.start.x) / scale / (iw - sw));
+    if (ih - sh > .5) p.fy = clamp(drag.fy - (at.y - drag.start.y) / scale / (ih - sh));
+  }
+  render();
+});
+
+function endPointer(e, completed) {
+  pointers.delete(e.pointerId);
+  if (pinch) {
+    if (pointers.size < 2) pinch = null;
+    return;
+  }
+  if (!drag || drag.id !== e.pointerId) return;
+  const { index, over, moved, touch } = drag;
+  drag = null;
+  canvas.style.cursor = 'grab';
+  if (completed && over !== null) swap(index, over);
+  else if (completed && touch && !moved) tap(index);
+  render();
+}
+canvas.addEventListener('pointerup', e => endPointer(e, true));
+canvas.addEventListener('pointercancel', e => endPointer(e, false));
+
+canvas.addEventListener('wheel', e => {
+  const i = cellAt(pointer(e));
+  if (i === null) return;
+  e.preventDefault();
+  photos[i].zoom = clampZoom(photos[i].zoom * Math.exp(-e.deltaY * .0015));
+  render();
+}, { passive: false });
+
+canvas.addEventListener('dblclick', e => {
+  const i = cellAt(pointer(e));
+  if (i === null) return;
+  Object.assign(photos[i], { zoom: 1, fx: .5, fy: .5 });
+  render();
+});
+
+/* ---------- zapis ---------- */
+async function exportBlob(longSide, type) {
+  const r = ratio();
+  const W = Math.round(r >= 1 ? longSide : longSide * r);
+  const H = Math.round(r >= 1 ? longSide / r : longSide);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const g = out.getContext('2d');
+  paintBackground(g, W, H);
+  const list = photos.slice();
+  const boxes = pixelCells(currentLayout(), W, H);
+  const radius = radiusFor(W, H);
+  // oryginały wczytujemy po jednym, żeby nie zapchać pamięci
+  for (let i = 0; i < list.length; i++) {
+    const img = await loadImage(list[i].file);
+    drawCell(g, img, img.naturalWidth, img.naturalHeight, boxes[i], list[i], radius);
+  }
+  try {
+    return await new Promise((ok, fail) =>
+      out.toBlob(b => b ? ok(b) : fail(new Error('canvas')), type, .93));
+  } finally {
+    out.width = out.height = 0;   // od razu zwalniamy pamięć
+  }
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+// Na telefonie pokazujemy gotowy obraz: udostępnianie działa tylko tuż po dotknięciu
+// przycisku, a tworzenie dużego pliku trwa za długo, żeby wywołać je od razu.
+function showResult(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  const share = $('shareBtn'), dl = $('dlBtn');
+  URL.revokeObjectURL($('resultImg').src);
+  $('resultImg').src = URL.createObjectURL(blob);
+  share.style.display = canShare ? '' : 'none';
+  share.textContent = IOS ? 'Zapisz do Zdjęć / udostępnij' : 'Udostępnij';
+  share.className = IOS ? 'primary' : '';
+  share.onclick = () => navigator.share({ files: [file] }).catch(e => {
+    if (e.name !== 'AbortError') message('Nie udało się udostępnić. Przytrzymaj obrazek i zapisz go.');
+  });
+  dl.style.display = IOS && canShare ? 'none' : '';
+  dl.textContent = 'Zapisz w telefonie';
+  dl.className = IOS ? '' : 'primary';
+  dl.onclick = () => { download(blob, name); message('Zapisano w Pobranych: ' + name); };
+  $('resultHint').textContent = IOS && canShare
+    ? 'W menu udostępniania wybierz „Zachowaj obrazek”. Możesz też przytrzymać obrazek.'
+    : IOS ? 'Przytrzymaj obrazek i wybierz „Dodaj do Zdjęć”.'
+    : 'Plik trafi do Pobranych i powinien pojawić się w galerii.';
+  $('result').style.display = 'flex';
+}
+$('closeBtn').onclick = () => { $('result').style.display = 'none'; };
+
+$('save').onclick = async () => {
+  const type = $('type').value;
+  $('save').disabled = true;
+  message('Tworzę plik…', 60000);
+  try {
+    const blob = await exportBlob(Number($('size').value), type);
+    const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-');
+    const name = `kolaz-${stamp}.${type === 'image/png' ? 'png' : 'jpg'}`;
+    if (TOUCH) {
+      $('msg').style.display = 'none';
+      showResult(blob, name);
+    } else {
+      download(blob, name);
+      message('Zapisano w folderze Pobrane: ' + name);
+    }
+  } catch {
+    message('Nie udało się zapisać. Spróbuj mniejszego rozmiaru.');
+  }
+  $('save').disabled = photos.length < 2;
+};
+
+/* ---------- zdarzenia ---------- */
+$('addBtn').onclick = $('addBar').onclick = $('empty').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+const hasFiles = e => [...e.dataTransfer.types].includes('Files');
+let depth = 0;
+addEventListener('dragenter', e => { if (hasFiles(e)) { e.preventDefault(); depth++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) { depth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  depth = 0;
+  document.body.classList.remove('dragging');
+  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
+
+document.querySelectorAll('[data-orient]').forEach(b => b.onclick = () => {
+  orient = b.dataset.orient;
+  document.querySelectorAll('[data-orient]').forEach(o => o.classList.toggle('on', o === b));
+  refresh();
+});
+$('format').onchange = refresh;
+['gap', 'margin', 'radius', 'bg'].forEach(id => $(id).oninput = render);
+$('shuffle').onclick = shuffle;
+$('reset').onclick = () => { photos.forEach(p => Object.assign(p, { zoom: 1, fx: .5, fy: .5 })); render(); };
+$('clear').onclick = () => { library = []; photos = []; want = null; refresh(); };
+$('none').onclick = () => { if (photos.length >= 2) want = photos.length; photos = []; refresh(); };
+$('amount').onchange = e => setAmount(Number(e.target.value));
+$('pickRandom').onclick = pickRandom;
+new ResizeObserver(() => render()).observe($('stage'));
+
+// na wąskim ekranie rzadziej używane przyciski przenoszą się z paska pod ustawienia
+const narrow = matchMedia('(max-width: 720px)');
+function placeControls() {
+  if (narrow.matches) $('more').append($('reset'), $('clear'), $('size'), $('type'));
+  else {
+    document.querySelector('#bar .spacer').before($('reset'), $('clear'));
+    $('save').before($('size'), $('type'));
+  }
+}
+narrow.addEventListener('change', placeControls);
+placeControls();
+
+if (TOUCH) {
+  // telefon: brak przeciągania plików i kółka myszy, inne limity
+  $('empty').querySelector('strong').textContent = 'Wybierz zdjęcia';
+  $('empty').lastChild.textContent = 'dotknij tutaj — do kolażu trafi od 2 do 15';
+  $('help').textContent = 'Dotknij dwóch zdjęć, żeby je zamienić · przeciągnij palcem, żeby przesunąć kadr · dwa palce: przybliżenie · dwa stuknięcia: reset';
+  $('size').querySelector('[value="6000"]').remove();   // iPhone nie obsłuży tak dużego płótna
+} else {
+  $('fileInput').accept = 'image/*,.heic,.heif';
+}
+
+// działanie bez internetu (tylko pod adresem https)
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
